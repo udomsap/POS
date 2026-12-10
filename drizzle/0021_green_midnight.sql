@@ -1,0 +1,1 @@
+ALTER TABLE `customers` ADD `address_parts` text DEFAULT '{}' NOT NULL;

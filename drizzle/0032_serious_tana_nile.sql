@@ -1,0 +1,1 @@
+ALTER TABLE `sales` ADD `document_locks` integer DEFAULT 0 NOT NULL;

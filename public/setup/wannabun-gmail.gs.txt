@@ -1,0 +1,82 @@
+// Wannabun Gmail relay v1. No passwords or API keys belong in this source.
+// Project settings > Script properties:
+// OWNER_EMAIL = your notification recipient
+// RELAY_SECRET = the same long random secret stored in the POS Site runtime
+// Run authorizeMail once, then deploy as a Web app: execute as Me, access Anyone.
+// No mail is sent by authorizeMail or by doGet.
+function authorizeMail() {
+  MailApp.getRemainingDailyQuota();
+}
+
+function doGet() {
+  return reply_({service:'Wannabun Gmail relay',version:1});
+}
+
+function reply_(value) {
+  return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function digest_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,text,Utilities.Charset.UTF_8)
+    .map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2);}).join('');
+}
+
+function equal_(a,b) {
+  if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
+  var difference=0;
+  for(var i=0;i<a.length;i++)difference|=a.charCodeAt(i)^b.charCodeAt(i);
+  return difference===0;
+}
+
+function doPost(e) {
+  var props=PropertiesService.getScriptProperties();
+  var secret=props.getProperty('RELAY_SECRET');
+  var owner=props.getProperty('OWNER_EMAIL');
+  if(!secret||secret.length<32||!owner||!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(owner))return reply_({ok:false,code:'configuration'});
+  var envelope,mail;
+  try {
+    if(!e||!e.postData||e.postData.contents.length>150000)throw new Error();
+    envelope=JSON.parse(e.postData.contents);
+    if(!Number.isSafeInteger(envelope.issuedAt)||Math.abs(Date.now()-envelope.issuedAt)>300000||
+       typeof envelope.id!=='string'||!/^wannabun\/[A-Za-z0-9_-]{1,180}$/.test(envelope.id)||
+       typeof envelope.body!=='string'||envelope.body.length>120000)throw new Error();
+    var canonical=envelope.issuedAt+'\n'+envelope.id+'\n'+envelope.body;
+    var signature=Utilities.computeHmacSha256Signature(canonical,secret,Utilities.Charset.UTF_8)
+      .map(function(b){return ('0'+((b+256)%256).toString(16)).slice(-2);}).join('');
+    if(!equal_(signature,envelope.signature))return reply_({ok:false,code:'unauthorized'});
+    mail=JSON.parse(envelope.body);
+    if(!Array.isArray(mail.to)||mail.to.length!==1||mail.to[0]!==owner||
+       typeof mail.subject!=='string'||!mail.subject.startsWith('Wannabun — ')||mail.subject.length>300||
+       typeof mail.text!=='string'||mail.text.length>100000||
+       typeof mail.reply_to!=='string'||mail.reply_to.length>254||!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(mail.reply_to))throw new Error();
+  } catch(ignore) {return reply_({ok:false,code:'invalid'});}
+
+  var lock=LockService.getScriptLock();
+  if(!lock.tryLock(10000))return reply_({ok:false,code:'busy'});
+  try {
+    var marker='mail_'+digest_(envelope.id),bodyHash=digest_(envelope.body);
+    var previous=props.getProperty(marker);
+    if(previous) {
+      var record=JSON.parse(previous);
+      if(record.digest!==bodyHash)return reply_({ok:false,code:'conflict'});
+      if(record.state==='accepted')return reply_({ok:true,id:'gmail/'+envelope.id});
+      return reply_({ok:false,code:'uncertain'});
+    }
+    if(MailApp.getRemainingDailyQuota()<1)return reply_({ok:false,code:'quota'});
+    // Keep outcomes longer than the POS's 23-hour uncertain-delivery retry window.
+    var all=props.getProperties(),cutoff=Date.now()-7*86400000;
+    Object.keys(all).forEach(function(k){
+      if(k.indexOf('mail_')!==0)return;
+      try {if(JSON.parse(all[k]).at<cutoff)props.deleteProperty(k);}catch(ignore){}
+    });
+    // Persist before the side effect. A crash here pauses this message for review;
+    // it never automatically sends a second copy with the same ID.
+    props.setProperty(marker,JSON.stringify({state:'sending',digest:bodyHash,at:Date.now()}));
+    try {
+      MailApp.sendEmail({to:owner,subject:mail.subject,body:mail.text,name:'Wannabun POS',replyTo:mail.reply_to});
+      props.setProperty(marker,JSON.stringify({state:'accepted',digest:bodyHash,at:Date.now()}));
+    } catch(ignore) {return reply_({ok:false,code:'uncertain'});}
+    return reply_({ok:true,id:'gmail/'+envelope.id});
+  } catch(ignore) {return reply_({ok:false,code:'busy'});}
+  finally {lock.releaseLock();}
+}

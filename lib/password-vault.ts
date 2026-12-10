@@ -1,0 +1,7 @@
+// Server-side authenticated encryption. The key is a runtime secret, never a database value.
+function bytes(hex:string){if(!/^[a-f0-9]+$/i.test(hex)||hex.length%2)throw new Error('Invalid vault data');return Uint8Array.from(hex.match(/../g)!,x=>parseInt(x,16));}
+function hex(value:ArrayBuffer|Uint8Array){return Array.from(new Uint8Array(value),x=>x.toString(16).padStart(2,'0')).join('');}
+async function key(secret:string){if(!/^[a-f0-9]{64}$/i.test(secret))throw new Error('Password vault is unavailable');return crypto.subtle.importKey('raw',bytes(secret),'AES-GCM',false,['encrypt','decrypt']);}
+const context=(memberId:string,hash:string)=>new TextEncoder().encode(JSON.stringify(['wannabun-password-v1',memberId,hash]));
+export async function sealPassword(password:string,secret:string,memberId:string,hash:string){const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:context(memberId,hash)},await key(secret),new TextEncoder().encode(password));return 'v1:'+hex(iv)+':'+hex(data);}
+export async function openPassword(value:string,secret:string,memberId:string,hash:string){const parts=value.split(':');if(parts.length!==3||parts[0]!=='v1'||parts[1].length!==24)throw new Error('Invalid vault data');const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(parts[1]),additionalData:context(memberId,hash)},await key(secret),bytes(parts[2]));return new TextDecoder().decode(data);}

@@ -1,0 +1,36 @@
+// Isolated local fixtures only. Never target the live shop.
+import assert from 'node:assert/strict';
+const base='http://127.0.0.1:5173',cookies={};const stamp=Date.now();
+const signin=await fetch(base+'/signin-with-chatgpt',{redirect:'manual'});cookies.owner=signin.headers.get('set-cookie')?.split(';')[0]||'';
+async function api(path,b,who='owner',status=200){const r=await fetch(base+path,{headers:{Cookie:cookies[who]||'',Origin:base,'Content-Type':'application/json'},...(b?{method:'POST',body:JSON.stringify(b)}:{})});const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));if(r.headers.get('set-cookie'))cookies[who]=r.headers.get('set-cookie').split(';')[0];return d;}
+await api('/api/auth',{action:'owner-password',username:'owner',password:'LocalTest8!'});
+let settings=(await api('/api/crm?mode=offers&manage=1')).loyalty;
+await api('/api/crm',{action:'loyalty',...settings,enabled:true,spend:10000,points:1,discount_points:100,discount_value:100,redemption_enabled:true,discount_enabled:true,reward_enabled:true,same_sale_enabled:true});
+settings=(await api('/api/crm?mode=offers&manage=1')).loyalty;assert.equal(settings.discount_points,100);
+await api('/api/crm',{action:'loyalty',...settings,discount_points:0},'owner',400);
+const customer=(await api('/api/crm',{action:'customer',name:'History fixture '+stamp,phone:'',notes:'Local only'})).customer;
+const product=await api('/api/pos',{action:'product',product:{name:'History item '+stamp,barcode:'H-'+stamp,category:'Local history',price:100000,cost:0,stock:30,min:0}});
+const gift=await api('/api/crm',{action:'promotion',name:'History gift '+stamp,kind:'reward',product_id:product.id,reward_qty:1,points_cost:10,value:0,minimum:0,starts:null,ends:null,active:true});
+const sale=(extra={})=>({action:'sale',id:'HIST-'+crypto.randomUUID(),items:[{id:product.id,price:100000,qty:1}],customerId:customer.id,discount:0,manualDiscount:0,method:'transfer',received:100000,loyaltyVersion:settings.version,...extra});
+const discountSale=sale({pointsToUse:9,discount:9,pointsEarned:9});await api('/api/pos',discountSale);
+const giftSale=sale({redemptionId:gift.id,pointsEarned:10});await api('/api/pos',giftSale);
+await api('/api/pos',sale({pointsEarned:10}));
+let history=await api('/api/crm?id='+customer.id+'&history=redemptions');assert.equal(history.sales.length,2);assert.equal(history.sales.find(x=>x.id===discountSale.id).redemption_discount,9);assert.equal(history.sales.find(x=>x.id===giftSale.id).redemption_kind,'reward');assert.equal(history.sales.find(x=>x.id===giftSale.id).reward_items[0].qty,1);
+const detail=await api('/api/crm?id='+customer.id);assert.equal(detail.sales.length,3);assert.ok(detail.points.some(x=>x.kind==='redeem'&&x.redemption_kind==='discount'));assert.ok(detail.points.some(x=>x.kind==='redeem'&&x.redemption_kind==='reward'));
+const role=await api('/api/roles',{action:'save',name:'Offer manager '+stamp,description:'Local fixture',permissions:['products.view','promotions.manage']});const username='offer'+String(stamp).slice(-10);
+await api('/api/auth',{action:'staff-password',username,name:'Local offer manager',role:role.id,password:'LocalTest8!'});await api('/api/auth',{action:'login',username,password:'LocalTest8!'},'manager');
+let offers=await api('/api/crm?mode=offers&manage=1'),p=offers.promotions.find(x=>x.id===gift.id);assert.equal(offers.canDelete,true);
+assert.equal((await api('/api/crm?mode=offers&manage=1',undefined,'manager')).canDelete,false);
+await api('/api/crm',{action:'promotion-delete',id:p.id,version:p.version},'manager',403);
+await api('/api/crm',{action:'promotion-delete',id:p.id,version:p.version});
+offers=await api('/api/crm?mode=offers&manage=1');assert.ok(!offers.promotions.some(x=>x.id===p.id));p=offers.deletedPromotions.find(x=>x.id===p.id);assert.equal(p.active,0);
+assert.ok(!(await api('/api/crm?mode=offers')).promotions.some(x=>x.id===p.id));assert.ok(!(await api('/api/pos?view=sell')).offers.promotions.some(x=>x.id===p.id));
+await api('/api/pos',sale({redemptionId:gift.id}),'owner',400);await api('/api/crm',{action:'promotion',...p,active:true},'owner',409);
+history=await api('/api/crm?id='+customer.id+'&history=redemptions');assert.ok(history.sales.find(x=>x.id===giftSale.id).redemption_name.startsWith('History gift'));
+await api('/api/crm',{action:'promotion-restore',id:p.id,version:p.version});p=(await api('/api/crm?mode=offers&manage=1')).promotions.find(x=>x.id===gift.id);assert.equal(p.active,0);
+await api('/api/roles',{action:'save',id:role.id,name:'Offer manager '+stamp,description:'Local fixture',permissions:['products.view','promotions.manage','promotions.delete']});
+assert.equal((await api('/api/crm?mode=offers&manage=1',undefined,'manager')).canDelete,true);await api('/api/crm',{action:'promotion-delete',id:p.id,version:p.version},'manager');
+await api('/api/crm',{action:'promotion-delete',id:p.id,version:p.version},'manager',409);
+await api('/api/pos',{action:'void',id:giftSale.id,reason:'Local history cancellation'});history=await api('/api/crm?id='+customer.id+'&history=redemptions');assert.equal(history.sales.find(x=>x.id===giftSale.id).voided,1);
+const accounts=JSON.stringify((await api('/api/pos?view=team')).team);assert.ok(!accounts.includes('"hash"'));assert.ok(!accounts.includes('"salt"'));
+console.log('PASS local API: custom point ratio, partial redemption, detailed history, delete permission denied/granted, trash/restore, stale writes, history preservation, cancelled gifts, no password hashes exposed');

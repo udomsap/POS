@@ -1,0 +1,4 @@
+'use client';
+import {useState} from 'react';
+import {Printer,ArrowLeft,LoaderCircle} from 'lucide-react';
+export default function PrintControls(){const [busy,setBusy]=useState(false);async function print(){setBusy(true);try{await document.fonts.ready;await Promise.all(Array.from(document.images).map(image=>image.complete?Promise.resolve():new Promise<void>(resolve=>{image.addEventListener('load',()=>resolve(),{once:true});image.addEventListener('error',()=>resolve(),{once:true});})));window.print();}finally{setBusy(false);}}return <div className="print-controls no-print"><a className="button" href="/"><ArrowLeft size={16}/>กลับหน้าร้าน</a><p>พิมพ์บนกระดาษ A4 แนวนอน หรือเลือก Save as PDF ในหน้าต่างพิมพ์</p><button className="primary" disabled={busy} onClick={print}>{busy?<LoaderCircle className="spin" size={16}/>:<Printer size={16}/>}พิมพ์ / บันทึก PDF</button></div>;}

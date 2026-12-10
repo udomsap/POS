@@ -1,0 +1,3 @@
+// Cache only content-addressed public assets. Never cache API, HTML or user uploads.
+const NAME='wannabun-public-assets-v1';
+self.addEventListener('fetch',event=>{const url=new URL(event.request.url);if(event.request.method!=='GET'||url.origin!==self.location.origin||!(/^\/_next\/static\/.*-[a-zA-Z0-9_-]{8,}\.(js|css)$/.test(url.pathname)||/^\/fonts\/font-[a-f0-9]{12}\.woff2$/.test(url.pathname)))return;event.respondWith((async()=>{const cache=await caches.open(NAME);const hit=await cache.match(event.request);if(hit)return hit;const response=await fetch(event.request);if(response.ok&&!response.headers.has('Set-Cookie')){await cache.put(event.request,response.clone());const keys=await cache.keys();if(keys.length>120)await cache.delete(keys[0]);}return response;})());});

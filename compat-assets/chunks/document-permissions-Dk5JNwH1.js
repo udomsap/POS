@@ -1,0 +1,1 @@
+import{n as e}from"./permissions-hWNHbXB7.js";function t(t,n,r){return e(t,r+`.all`)||n.user_id===t.userId&&e(t,r+`.own`)}function n(e,n){return[`shipping.address`,`shipping.tracking`,`shipping.status`].some(r=>t(e,n,r))}export{n,t};

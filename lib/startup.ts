@@ -1,0 +1,5 @@
+// Start the one-time catalog request while the page's modules are downloading.
+// Only this document's memory holds the promise; nothing is stored across sessions.
+export const startupScript=`(()=>{if(window.__wannabunStartup)return;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);const promise=fetch('/api/pos?view=sell',{cache:'no-store',credentials:'same-origin',signal:controller.signal}).then(async response=>{const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'โหลดข้อมูลร้านไม่สำเร็จ'),{status:response.status});return data;}).catch(error=>{if(error.name==='AbortError')throw new Error('การเชื่อมต่อใช้เวลานาน กรุณาลองโหลดอีกครั้ง');throw error;}).finally(()=>clearTimeout(timer));window.__wannabunStartup=promise;promise.catch(()=>{});})();`;
+declare global {interface Window {__wannabunStartup?:Promise<any>}}
+export function takeStartup(){if(typeof window==='undefined')return;const promise=window.__wannabunStartup;delete window.__wannabunStartup;return promise;}

@@ -1,0 +1,1 @@
+import{n as e}from"./permissions-hWNHbXB7.js";function t(t,n,r){return e(t,r+`.all`)||n.user_id===t.userId&&e(t,r+`.own`)}export{t};

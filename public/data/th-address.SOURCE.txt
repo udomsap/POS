@@ -1,0 +1,3 @@
+Source: https://github.com/thailand-geography-data/thailand-geography-json
+Downloaded: 2026-10-21
+Fields: subdistrict, district, province, postal code

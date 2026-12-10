@@ -1,0 +1,1 @@
+CREATE INDEX `sales_report_cover` ON `sales` (`created`,`amount_unknown`,`total`,`discount`,`method`) WHERE "sales"."archived"=0 AND "sales"."voided"=0;

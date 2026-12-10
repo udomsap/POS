@@ -1,0 +1,1 @@
+DROP INDEX `one_pending_per_cashier`;

@@ -1,17 +1,17 @@
 import {itemEditStatements} from './order-item-edit';
 import {db,fail,str,uuid,log} from './server';
-import {isAdministrator,can} from './permissions';
+import {isAdministrator,can,canApproveOrders} from './permissions';
 export {shippingNeedsApproval} from './document-permissions';
 export type ApprovalKind='order-items'|'shipping'|'shipping-address'|'shipping-tracking'|'shipping-status'|'slip'|'order-details'|'void'|'production';
 const snapshotFields=['order_revision','paid_amount','total','subtotal','discount','loyalty_snapshot','document_locks','shipping_address','tracking','shipped_at','shipping_version','slip','production_printed_at','production_printed_by','customer_name','channel','voided','archived','items','stock_applied','customer_id','points_earned','points_spent'] as const;
 function fieldsFor(kind?:string):readonly string[]{return kind==='order-details'?['customer_name','voided','archived']:kind==='shipping-address'?['shipping_address','channel','voided','archived']:kind==='shipping-tracking'?['tracking','shipped_at','channel','voided','archived']:kind==='shipping-status'?['shipped_at','tracking','channel','voided','archived']:snapshotFields;}
 export function orderSnapshot(s:any,kind?:string){return Object.fromEntries(fieldsFor(kind).map(k=>[k,s[k]??null]));}
-export function canAccessOrder(u:any,s:any){return isAdministrator(u)||can(u,'sales.view')||can(u,'slips.all')||(u.userId===s.user_id&&can(u,'slips.own'));}
+export function canAccessOrder(u:any,s:any){return isAdministrator(u)||canApproveOrders(u)||can(u,'sales.view')||can(u,'slips.all')||(u.userId===s.user_id&&can(u,'slips.own'));}
 export async function queueOrderChange(u:any,s:any,kind:ApprovalKind,after:any,reason:unknown){
  if(!canAccessOrder(u,s))fail('คุณไม่มีสิทธิ์เข้าถึงบิลนี้',403);if(s.voided||s.archived)fail('บิลนี้ถูกยกเลิกหรือเก็บถาวรแล้ว',409);
  const why=str(reason,300),before=JSON.stringify(orderSnapshot(s,kind)),next=JSON.stringify(after),id=uuid();
- const existing=await db().prepare("SELECT id,after_json FROM order_change_requests WHERE sale_id=? AND kind=? AND requester_id=? AND status='pending'").bind(s.id,kind,u.userId).first<any>();
- if(existing){if(existing.after_json!==next)fail('มีคำขอส่วนนี้รออนุมัติอยู่แล้ว กรุณารอผลหรือยกเลิกคำขอเดิมก่อน',409);return {ok:true,pendingApproval:true,requestId:existing.id};}
+ const existing=await db().prepare("SELECT id,requester_id,after_json FROM order_change_requests WHERE sale_id=? AND kind=? AND status='pending'").bind(s.id,kind).first<any>();
+ if(existing){if(existing.requester_id!==u.userId||existing.after_json!==next)fail('มีคำขอส่วนนี้รออนุมัติอยู่แล้ว กรุณารอผลหรือยกเลิกคำขอเดิมก่อน',409);return {ok:true,pendingApproval:true,requestId:existing.id};}
  await db().batch([db().prepare("INSERT INTO order_change_requests(id,sale_id,kind,requester_id,requester_name,before_json,after_json,reason,created) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,s.id,kind,u.userId,u.displayName,before,next,why,Date.now()),log(u.displayName,'ขออนุมัติแก้ไข',s.id+' · '+kind+' · '+why)]);
  return {ok:true,pendingApproval:true,requestId:id};
 }
@@ -22,7 +22,7 @@ export function voidOrderStatements(s:any,reason:string,actor:string){
  statements.push(log(actor,'ยกเลิกบิล',s.id+' : '+reason));return statements;
 }
 export async function decideOrderChange(u:any,id:string,approve:boolean,note:string){
- if(!isAdministrator(u))fail('เฉพาะ Admin หรือ Owner เท่านั้นที่อนุมัติได้',403);
+ if(!canApproveOrders(u))fail('เฉพาะผู้มีสิทธิ์อนุมัติ (Manager / Owner) เท่านั้นที่อนุมัติได้',403);
  const request=await db().prepare('SELECT * FROM order_change_requests WHERE id=?').bind(id).first<any>();if(!request)fail('ไม่พบคำขอ',404);if(request.status!=='pending')fail('คำขอนี้ได้รับการพิจารณาแล้ว',409);
  if(!approve){const result=await db().prepare("UPDATE order_change_requests SET status='rejected',decision_by=?,decision_at=?,decision_note=? WHERE id=? AND status='pending'").bind(u.displayName,Date.now(),note,id).run();if(!result.meta.changes)fail('คำขอเปลี่ยนไปแล้ว',409);await log(u.displayName,'ปฏิเสธแก้ไข',request.sale_id+' · '+id+' · '+note).run();return {ok:true};}
  const sale=await db().prepare('SELECT * FROM sales WHERE id=?').bind(request.sale_id).first<any>();const before=JSON.parse(request.before_json),next=JSON.parse(request.after_json);

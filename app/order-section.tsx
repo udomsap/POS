@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {can,isAdministrator} from '@/lib/permissions';
+import {can,canApproveOrders} from '@/lib/permissions';
 import {canEditDocument} from '@/lib/document-permissions';
 import OrderHistory from './order-history';
 import OrderItemsEditor from './order-items-editor';
@@ -10,11 +10,11 @@ export type OrderSectionName='items'|'recipient'|'address'|'tracking'|'slip'|'pr
 const labels:Record<OrderSectionName,string>={items:'สินค้า',recipient:'ผู้รับ',address:'ที่อยู่จัดส่ง',tracking:'Tracking',slip:'สลิป',production:'ใบผลิต'};
 const money=(n:number)=>new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB'}).format(n/100);
 export default function OrderSection({section,sale,user,products,busy,refreshKey,onSave,onUpload,onBack}:{section:OrderSectionName;sale:any;user:any;products:any[];busy:boolean;refreshKey?:number;onSave:(body:any)=>void;onUpload:(file:File,reason:string)=>void;onBack:()=>void}){
- const [mode,setMode]=useState<'current'|'edit'|'history'>('current'),[reason,setReason]=useState('');const admin=isAdministrator(user),slipAllowed=can(user,'slips.all')||(sale.user_id===user.userId&&can(user,'slips.own'));
+ const [mode,setMode]=useState<'current'|'edit'|'history'>('current'),[reason,setReason]=useState('');const admin=canApproveOrders(user),slipAllowed=can(user,'slips.all')||(sale.user_id===user.userId&&can(user,'slips.own'));
  useEffect(()=>{setMode('current');setReason('');},[section,refreshKey]);
- const recorded=section==='tracking'?!!sale.tracking||!!sale.shipped_at||!!(sale.document_locks&6):section==='production'?!!sale.production_printed_at||!!(sale.document_locks&8):section==='slip'?!!sale.slip:section==='address'?!!sale.shipping_address||!!(sale.document_locks&1):true;
+ const recorded=section==='tracking'?!!sale.tracking||!!sale.shipped_at||!!(sale.document_locks&6):section==='production'?!!sale.production_printed_at||!!(sale.document_locks&8):section==='slip'?!!sale.slip||!!(sale.document_locks&16):section==='address'?!!sale.shipping_address||!!(sale.document_locks&1):true;
  const actionLabel=recorded?'แก้ไข':section==='tracking'?'บันทึก Tracking':section==='production'?'บันทึกใบผลิต':section==='slip'?'แนบสลิป':'บันทึกที่อยู่จัดส่ง';
- const editable=!sale.voided&&!sale.archived&&(section==='address'?canEditDocument(user,sale,'shipping.address'):section==='tracking'?canEditDocument(user,sale,'shipping.tracking'):section==='slip'?slipAllowed:section==='production'?canEditDocument(user,sale,'production'):true);
+ const editable=!sale.voided&&!sale.archived&&(section==='address'?canEditDocument(user,sale,'shipping.address'):section==='tracking'?canEditDocument(user,sale,'shipping.tracking'):section==='slip'?(recorded?canEditDocument(user,sale,'slips.replace'):slipAllowed):section==='production'?canEditDocument(user,sale,'production'):(canEditDocument(user,sale,'orders.edit')||admin));
  return <div className="order-section"><header className="order-section-header"><div><span className="eyebrow">ข้อมูลออเดอร์</span><h2>{labels[section]}</h2><p className="ref-text">{sale.bill_no||sale.id}</p></div>{mode==='current'&&editable&&<button type="button" className="primary" onClick={()=>setMode('edit')}>{actionLabel}</button>}</header>
  <nav className="order-section-tabs" aria-label={'มุมมอง'+labels[section]}><button type="button" aria-pressed={mode==='current'} onClick={()=>setMode('current')} disabled={busy}>ข้อมูลปัจจุบัน</button><button type="button" aria-pressed={mode==='history'} onClick={()=>setMode('history')} disabled={busy}>ประวัติ</button>{mode==='edit'&&<button type="button" disabled={busy} onClick={()=>setMode('current')}>{recorded?'ยกเลิกการแก้ไข':'ยกเลิก'}</button>}</nav>
  {mode==='current'&&<section className="order-section-content">

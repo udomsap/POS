@@ -24,7 +24,10 @@ export const PERMISSIONS={
  'production.all':'บันทึกสถานะใบผลิต · ทุกบิล',
  'slips.replace.own':'ขออนุมัติเปลี่ยนสลิปเดิม · บิลตนเอง',
  'slips.replace.all':'ขออนุมัติเปลี่ยนสลิปเดิม · ทุกบิล',
- 'sales.void':'ขอยกเลิกบิล (Admin / Owner ยกเลิกได้ทันที)',
+ 'orders.edit.own':'ขออนุมัติแก้ไขรายการสินค้า / ชื่อผู้รับ · บิลตนเอง',
+ 'orders.edit.all':'ขออนุมัติแก้ไขรายการสินค้า / ชื่อผู้รับ · ทุกบิล',
+ 'orders.approve':'อนุมัติคำขอแก้ไขและยกเลิกบิล',
+ 'sales.void':'ขอยกเลิกบิล (ผู้อนุมัติ / Owner ยกเลิกได้ทันที)',
  'slips.own':'แนบสลิปบิลตนเอง',
  'slips.all':'ดูและแนบสลิปทุกบิล',
  'reports.view':'ดูรายงานยอดขาย',
@@ -34,10 +37,13 @@ export const PERMISSIONS={
 export type Permission=keyof typeof PERMISSIONS;
 const common:Permission[]=['products.view','sales.view','reports.view','moves.view'];
 export const DEFAULT_ROLES=[
- {id:'owner',name:'Owner · เจ้าของร้าน',description:'จัดการทุกส่วน รวมบัญชีผู้ใช้และ Role',permissions:Object.keys(PERMISSIONS) as Permission[],builtin:true},
- {id:'manager',name:'Manager · ผู้จัดการ',description:'จัดการสินค้า สต็อก การขายและบิล',permissions:Object.keys(PERMISSIONS).filter(p=>p!=='promotions.delete'&&p!=='mcp.read'&&!p.startsWith('costs.')) as Permission[],builtin:true},
- {id:'cashier',name:'Cashier · พนักงานขาย',description:'ขายสินค้าและแนบสลิปบิลตนเอง',permissions:[...common,'customers.view','customers.manage','promotions.use','sales.create','sales.discount','slips.own','shipping.address.own','shipping.tracking.own','shipping.status.own','production.own','slips.replace.own'] as Permission[],builtin:true},
- {id:'viewer',name:'Viewer · ดูข้อมูล',description:'ดูสินค้า ประวัติและรายงาน',permissions:common,builtin:true},
+ {id:'owner',name:'Owner · เจ้าของร้าน',description:'จัดการทุกส่วน รวมบัญชีผู้ใช้ Role ต้นทุน และการตั้งค่าระบบ',permissions:Object.keys(PERMISSIONS) as Permission[],builtin:true},
+ {id:'manager',name:'Manager · ผู้จัดการ',description:'จัดการสินค้า สต็อก โปรโมชั่น การขาย และอนุมัติคำขอแก้บิล',permissions:Object.keys(PERMISSIONS).filter(p=>p!=='promotions.delete'&&p!=='mcp.read'&&!p.startsWith('costs.')) as Permission[],builtin:true},
+ {id:'cashier',name:'Cashier · พนักงานขายหน้าร้าน',description:'ขายสินค้าหน้าร้าน ใช้โปรโมชั่น สมัครสมาชิก และแนบสลิปบิลตนเอง',permissions:['products.view','sales.view','customers.view','customers.manage','promotions.use','sales.create','slips.own','slips.replace.own','shipping.address.own','orders.edit.own'] as Permission[],builtin:true},
+ {id:'online_admin',name:'Online Admin · แอดมินออนไลน์',description:'รับออเดอร์ออนไลน์ แนบสลิป กรอกที่อยู่ลูกค้า และส่งคำขอแก้/ยกเลิกบิล',permissions:['products.view','sales.view','customers.view','customers.manage','crm.view','promotions.use','sales.create','slips.all','slips.replace.own','shipping.address.all','orders.edit.own','sales.void'] as Permission[],builtin:true},
+ {id:'production_packing',name:'Production & Packing · ฝ่ายผลิตและแพ็กส่ง',description:'พิมพ์ใบผลิต โหลดแบบ Custom บันทึก Tracking และสถานะจัดส่ง',permissions:['products.view','sales.view','production.all','shipping.tracking.all','shipping.status.all','moves.view'] as Permission[],builtin:true},
+ {id:'viewer',name:'Accountant / Viewer · บัญชีและตรวจสอบ',description:'ดูสินค้า ประวัติการขาย สลิป ต้นทุน รายงาน และ Audit (อ่านอย่างเดียว)',permissions:[...common,'slips.all','costs.view','audit.view','customers.view','crm.view'] as Permission[],builtin:true},
 ];
-export function isAdministrator(user:{role:string;roleName?:string}|null|undefined){return !!user&&(user.role==='owner'||user.role==='admin'||user.roleName?.trim().toLowerCase()==='admin');}
+export function isAdministrator(user:{role:string;roleName?:string}|null|undefined){return !!user&&user.role==='owner';}
 export function can(user:{role:string;roleName?:string;permissions?:string[]}|null|undefined,p:Permission){return !!user&&(isAdministrator(user)||!!user.permissions?.includes(p));}
+export function canApproveOrders(user:{role:string;roleName?:string;permissions?:string[]}|null|undefined){return can(user,'orders.approve');}

@@ -3,11 +3,11 @@ import {canEditDocument} from '@/lib/document-permissions';
 import {imageType} from '@/lib/image-validation';
 import {discardUnreferenced,uploadedKey} from '@/lib/file-lifecycle';
 import {current,allow,db,bucket,checkOrigin,fail,str,uuid,json,errorResponse,log,requirePermission} from '@/lib/server';
-import {can,isAdministrator} from '@/lib/permissions';
+import {can,canApproveOrders} from '@/lib/permissions';
 import {compactBytes} from '@/lib/stored-file';
 export const dynamic='force-dynamic';
 export async function GET(req:Request){try{const u=await current();const params=new URL(req.url).searchParams;const customSale=params.get('customSale');const approvalId=params.get('approvalSlip');
- if(approvalId){const request=await db().prepare("SELECT requester_id,after_json FROM order_change_requests WHERE id=? AND kind='slip'").bind(str(approvalId,80)).first<any>();if(!request||(!isAdministrator(u)&&request.requester_id!==u.userId))fail('คุณไม่มีสิทธิ์ดูไฟล์คำขอนี้',403);const key=JSON.parse(request.after_json).slip;const file=await bucket().get(key);if(!file)fail('ไม่พบไฟล์',404);return new Response(file!.customMetadata?.wannabunCodec==='gzip'?file!.body.pipeThrough(new DecompressionStream('gzip')):file!.body,{headers:{'Content-Type':file!.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
+ if(approvalId){const request=await db().prepare("SELECT requester_id,after_json FROM order_change_requests WHERE id=? AND kind='slip'").bind(str(approvalId,80)).first<any>();if(!request||(!canApproveOrders(u)&&request.requester_id!==u.userId))fail('คุณไม่มีสิทธิ์ดูไฟล์คำขอนี้',403);const key=JSON.parse(request.after_json).slip;const file=await bucket().get(key);if(!file)fail('ไม่พบไฟล์',404);return new Response(file!.customMetadata?.wannabunCodec==='gzip'?file!.body.pipeThrough(new DecompressionStream('gzip')):file!.body,{headers:{'Content-Type':file!.httpMetadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
  if(customSale){
   const own=!can(u,'sales.view')&&!can(u,'slips.all');
   if(own&&!can(u,'slips.own'))fail('คุณไม่มีสิทธิ์ดูไฟล์บิลนี้',403);
@@ -29,7 +29,9 @@ export async function POST(req:Request){try{
  if(kind==='product')requirePermission(u,'products.manage');else if(kind!=='slip')fail('ประเภทไฟล์ไม่ถูกต้อง');
  const target=await db().prepare(kind==='slip'?'SELECT * FROM sales WHERE id=?':'SELECT * FROM products WHERE id=?').bind(id).first<any>();if(!target)fail('ไม่พบรายการ',404);if(kind==='slip'&&!can(u,'slips.all')&&!(target.user_id===u.userId&&can(u,'slips.own')))fail('คุณไม่มีสิทธิ์แนบสลิปบิลนี้',403);
  if(kind==='slip'&&(target.voided||target.archived))fail('บิลนี้ถูกยกเลิกหรือเก็บถาวรแล้ว',409);
- const pendingReplacement=kind==='slip'&&!!target.slip&&!isAdministrator(u);if(pendingReplacement)str(form.get('reason'),300);
+ const replacingSlip=kind==='slip'&&(!!target.slip||!!(target.document_locks&16));
+ if(replacingSlip&&!canEditDocument(u,target,'slips.replace'))fail('คุณไม่มีสิทธิ์เปลี่ยนสลิปเดิมของบิลนี้',403);
+ const pendingReplacement=replacingSlip&&!canApproveOrders(u);if(pendingReplacement)str(form.get('reason'),300);
  const bytes=new Uint8Array(await (file as File).arrayBuffer());let ext='';try{ext=imageType(bytes);}catch(e:any){fail(e.message);}
  const compact=await compactBytes(bytes);const key='uploads/'+uuid()+'.'+ext;await bucket().put(key,compact.bytes,{httpMetadata:{contentType:'image/'+(ext==='jpg'?'jpeg':ext)},customMetadata:compact.compressed?{wannabunCodec:'gzip',originalBytes:String(bytes.length)}:{}});
  if(pendingReplacement){try{return json(await queueOrderChange(u,target,'slip',{slip:key},form.get('reason')));}catch(e){await bucket().delete(key);throw e;}}

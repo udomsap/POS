@@ -1,8 +1,7 @@
-'use client';
-import {useEffect,useState} from 'react';
-export default function Maintenance(){const [data,setData]=useState<any>(null),[phrase,setPhrase]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[id]=useState(()=>crypto.randomUUID());
- async function load(){const r=await fetch('/api/maintenance',{cache:'no-store'}),d:any=await r.json();if(!r.ok)throw new Error(d.error);setData(d);}
- useEffect(()=>{load().catch(e=>setError(e.message));},[]);
- async function perform(action:string){setBusy(true);setError('');try{const r=await fetch('/api/maintenance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:action==='reset'?id:data.backup.id,confirm:phrase})}),d:any=await r.json();if(!r.ok)throw new Error(d.error);setNotice(action==='reset'?'ล้างประวัติขายและตั้งสต็อกเป็น 0 แล้ว':'คืนข้อมูลเดิมแล้ว');await load();}catch(e:any){setError(e.message);}finally{setBusy(false);}}
- return <main style={{maxWidth:720,margin:'40px auto',padding:24}}><h1>เริ่มข้อมูลขายและสต็อกใหม่</h1><p>สำหรับเจ้าของร้านเท่านั้น เก็บประวัติเดิมเป็นสำเนา และตั้งสต็อกสินค้าทั้งหมดเป็น 0</p><p>ชื่อ รูป ราคา รายละเอียดสินค้า สมาชิก แต้ม และโปรโมชั่นคงเดิม</p>{error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{data&&<><p>สินค้า {data.products} รายการ · สต็อกรวม {data.units} ชิ้น · ประวัติขาย {data.sales} บิล</p>{!notice&&<form onSubmit={e=>{e.preventDefault();perform('reset');}}><label>พิมพ์ “ล้างประวัติและตั้งสต็อกเป็น 0” เพื่อยืนยัน<input aria-label="ข้อความยืนยัน" value={phrase} onChange={e=>setPhrase(e.target.value)}/></label><button className="danger" disabled={busy||phrase!=='ล้างประวัติและตั้งสต็อกเป็น 0'}>ล้างประวัติและตั้งสต็อกเป็น 0</button></form>}{data.backup?.state===1&&<section style={{marginTop:28}}><h2>สำเนาก่อนล้าง</h2><p>{data.backup.id}</p><p>คืนค่าได้หากยังไม่มีรายการขาย การปรับสต็อก หรือแก้ไขสินค้าหลังล้าง ระบบจะตรวจสอบก่อนคืนค่า</p><button disabled={busy} onClick={()=>perform('restore')}>คืนค่าก่อนล้างข้อมูล</button></section>}</>}<p><a href="/">กลับ Wannabun</a></p></main>;
+import {current,allow,AppError} from '@/lib/server';
+import MaintenanceClient from './maintenance-client';
+export const dynamic='force-dynamic';
+export default async function MaintenancePage(){
+ try{const user=await current();allow(user,['owner']);return <MaintenanceClient/>;}
+ catch(e){return <div className="welcome"><h1>เริ่มข้อมูลขายและสต็อกใหม่</h1><p>{e instanceof AppError?e.message:'สำหรับเจ้าของร้านเท่านั้น กรุณาเข้าสู่ระบบ'}</p><a className="button primary" href="/">กลับไป Login / หน้าร้าน</a></div>;}
 }

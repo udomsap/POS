@@ -40,11 +40,18 @@ export default {
         const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');headers.append('Vary','Cookie');
         response=new Response(response.body,{status:response.status,statusText:response.statusText,headers});
       }
-      // Dispatch after the sale transaction completes. Failures never change its result.
-      if(new URL(request.url).pathname.startsWith('/api/'))ctx.waitUntil(drainSaleEmails(env).catch(()=>console.error('Email queue deferred')));
+      // Dispatch after mutating API transactions complete. Failures never change the response.
       const pathname=new URL(request.url).pathname;
-      if(pathname.startsWith('/api/')&&pathname!=='/api/line/test')ctx.waitUntil(drainLineOrders(env).catch(()=>console.error('LINE queue deferred')));
+      const isMutation=request.method!=='GET'&&request.method!=='HEAD';
+      if(isMutation&&pathname.startsWith('/api/'))ctx.waitUntil(drainSaleEmails(env).catch(()=>console.error('Email queue deferred')));
+      if(isMutation&&pathname.startsWith('/api/')&&pathname!=='/api/line/test')ctx.waitUntil(drainLineOrders(env).catch(()=>console.error('LINE queue deferred')));
       return compressTransport(request,response);
     });
+  },
+  scheduled(_event: ScheduledEvent, env: Cloudflare.Env, ctx: ExecutionContext) {
+    ctx.waitUntil(Promise.all([
+      drainSaleEmails(env).catch(()=>console.error('Scheduled email queue deferred')),
+      drainLineOrders(env).catch(()=>console.error('Scheduled LINE queue deferred')),
+    ]));
   },
 };
